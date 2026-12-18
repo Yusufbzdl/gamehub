@@ -1,0 +1,25 @@
+# Dependencies & Build Artifacts
+node_modules/
+dist/
+build/
+.dart_tool/
+.packages
+*.iml
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Flutter / Mobile
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/ios/Pods/
+mobile/android/.gradle/
