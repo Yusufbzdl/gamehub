@@ -6,12 +6,16 @@ import '../services/native_game_bridge.dart';
 class GameHubScreen extends StatefulWidget {
   const GameHubScreen({
     super.key,
+    required this.games,
+    required this.onGamesUpdated,
     required this.apiClient,
     required this.nativeBridge,
     required this.isAuthenticated,
     required this.onOpenAuth,
   });
 
+  final List<GameItem> games;
+  final ValueChanged<List<GameItem>> onGamesUpdated;
   final ApiClient apiClient;
   final NativeGameBridge nativeBridge;
   final bool isAuthenticated;
@@ -25,42 +29,8 @@ class _GameHubScreenState extends State<GameHubScreen> {
   String _selectedGenre = 'Tümü';
   String _searchQuery = '';
   bool _scanning = false;
-  String? _activeGameTitle;
-
-  List<GameItem> _installedGames = const [
-    GameItem(
-      id: '1',
-      packageName: 'com.riotgames.league.wildrift',
-      title: 'League of Legends: Wild Rift',
-      genre: 'MOBA',
-      totalPlaytimeMinutes: 420,
-      lastPlayedLabel: '2 saat önce',
-    ),
-    GameItem(
-      id: '2',
-      packageName: 'com.supercell.brawlstars',
-      title: 'Brawl Stars',
-      genre: 'Action',
-      totalPlaytimeMinutes: 195,
-      lastPlayedLabel: 'Dün',
-    ),
-    GameItem(
-      id: '3',
-      packageName: 'com.tencent.ig',
-      title: 'PUBG MOBILE',
-      genre: 'Battle Royale',
-      totalPlaytimeMinutes: 640,
-      lastPlayedLabel: '3 gün önce',
-    ),
-    GameItem(
-      id: '4',
-      packageName: 'com.innersloth.spacemafia',
-      title: 'Among Us',
-      genre: 'Party',
-      totalPlaytimeMinutes: 85,
-      lastPlayedLabel: 'Geçen hafta',
-    ),
-  ];
+  GameItem? _activeGame;
+  DateTime? _sessionStartedAt;
 
   @override
   void initState() {
@@ -75,19 +45,17 @@ class _GameHubScreenState extends State<GameHubScreen> {
       final res = await widget.apiClient.get('/api/games/library');
       final list = (res['library'] as List<dynamic>?) ?? [];
       if (!mounted || list.isEmpty) return;
-      setState(() {
-        _installedGames = list.map((item) {
-          final m = item as Map<String, dynamic>;
-          return GameItem(
-            id: m['game_id'] as String,
-            packageName: m['package_name'] as String,
-            title: m['title'] as String,
-            genre: (m['genre'] as String?) ?? 'Other',
-            totalPlaytimeMinutes: ((m['total_playtime'] as int?) ?? 0) ~/ 60,
-            lastPlayedLabel: m['last_played_at'] != null ? 'Son oynanan' : null,
-          );
-        }).toList();
-      });
+      widget.onGamesUpdated(list.map((item) {
+        final m = item as Map<String, dynamic>;
+        return GameItem(
+          id: m['game_id'] as String,
+          packageName: m['package_name'] as String,
+          title: m['title'] as String,
+          genre: (m['genre'] as String?) ?? 'Other',
+          totalPlaytimeMinutes: ((m['total_playtime'] as int?) ?? 0) ~/ 60,
+          lastPlayedLabel: m['last_played_at'] != null ? 'Son oynanan' : null,
+        );
+      }).toList());
     } catch (_) {
       // Keep local list on offline/error
     }
@@ -106,8 +74,8 @@ class _GameHubScreenState extends State<GameHubScreen> {
           });
           await _loadRemoteLibrary();
         } else {
-          setState(() {
-            _installedGames = scanned
+          widget.onGamesUpdated(
+            scanned
                 .map(
                   (g) => GameItem(
                     id: g.packageName,
@@ -117,8 +85,8 @@ class _GameHubScreenState extends State<GameHubScreen> {
                     totalPlaytimeMinutes: 0,
                   ),
                 )
-                .toList();
-          });
+                .toList(),
+          );
         }
       }
       if (!mounted) return;
@@ -158,7 +126,10 @@ class _GameHubScreenState extends State<GameHubScreen> {
       } catch (_) {}
     }
     if (!mounted) return;
-    setState(() => _activeGameTitle = game.title);
+    setState(() {
+      _activeGame = game;
+      _sessionStartedAt = DateTime.now();
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -172,19 +143,46 @@ class _GameHubScreenState extends State<GameHubScreen> {
   }
 
   Future<void> _endActiveSession() async {
-    if (widget.isAuthenticated) {
-      try {
-        await widget.apiClient.delete('/api/sessions/current');
-      } catch (_) {}
+    final active = _activeGame;
+    final startedAt = _sessionStartedAt;
+    if (active != null && startedAt != null) {
+      final elapsedSeconds = DateTime.now().difference(startedAt).inSeconds;
+      final addedMinutes = elapsedSeconds >= 60 ? (elapsedSeconds ~/ 60) : 1;
+
+      final updated = widget.games.map((g) {
+        if (g.id != active.id) return g;
+        return GameItem(
+          id: g.id,
+          packageName: g.packageName,
+          title: g.title,
+          genre: g.genre,
+          totalPlaytimeMinutes: g.totalPlaytimeMinutes + addedMinutes,
+          lastPlayedLabel: 'Az önce',
+        );
+      }).toList();
+      widget.onGamesUpdated(updated);
+
+      if (widget.isAuthenticated) {
+        try {
+          await widget.apiClient.post('/api/games/library/launch', {
+            'gameId': active.id,
+            'playtimeDeltaSeconds': elapsedSeconds > 0 ? elapsedSeconds : 60,
+          });
+          await widget.apiClient.delete('/api/sessions/current');
+        } catch (_) {}
+      }
     }
     if (!mounted) return;
-    setState(() => _activeGameTitle = null);
+    setState(() {
+      _activeGame = null;
+      _sessionStartedAt = null;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final genres = ['Tümü', 'MOBA', 'Action', 'Battle Royale', 'Party', 'Other'];
-    final filtered = _installedGames.where((g) {
+    final filtered = widget.games.where((g) {
       final matchesGenre = _selectedGenre == 'Tümü' || g.genre == _selectedGenre;
       final matchesSearch = _searchQuery.isEmpty ||
           g.title.toLowerCase().contains(_searchQuery.toLowerCase());
@@ -216,9 +214,9 @@ class _GameHubScreenState extends State<GameHubScreen> {
       ),
       body: Column(
         children: [
-          if (_activeGameTitle != null)
+          if (_activeGame != null)
             MaterialBanner(
-              content: Text('Şu an oynanıyor: $_activeGameTitle'),
+              content: Text('Şu an oynanıyor: ${_activeGame!.title}'),
               leading: const Icon(Icons.play_circle_filled),
               actions: [
                 TextButton(

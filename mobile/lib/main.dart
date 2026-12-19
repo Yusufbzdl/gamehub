@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'models/game_item.dart';
 import 'screens/auth_screen.dart';
 import 'screens/friends_screen.dart';
 import 'screens/gamehub_screen.dart';
 import 'screens/map_radar_screen.dart';
 import 'screens/privacy_screen.dart';
+import 'screens/stats_screen.dart';
 import 'services/api_client.dart';
 import 'services/native_game_bridge.dart';
 
@@ -26,6 +28,41 @@ class _GameHubAppState extends State<GameHubApp> {
   String _privacyMode = 'friends';
   bool _showAuth = false;
 
+  List<GameItem> _games = const [
+    GameItem(
+      id: '1',
+      packageName: 'com.riotgames.league.wildrift',
+      title: 'League of Legends: Wild Rift',
+      genre: 'MOBA',
+      totalPlaytimeMinutes: 420,
+      lastPlayedLabel: '2 saat önce',
+    ),
+    GameItem(
+      id: '2',
+      packageName: 'com.supercell.brawlstars',
+      title: 'Brawl Stars',
+      genre: 'Action',
+      totalPlaytimeMinutes: 195,
+      lastPlayedLabel: 'Dün',
+    ),
+    GameItem(
+      id: '3',
+      packageName: 'com.tencent.ig',
+      title: 'PUBG MOBILE',
+      genre: 'Battle Royale',
+      totalPlaytimeMinutes: 640,
+      lastPlayedLabel: '3 gün önce',
+    ),
+    GameItem(
+      id: '4',
+      packageName: 'com.innersloth.spacemafia',
+      title: 'Among Us',
+      genre: 'Party',
+      totalPlaytimeMinutes: 85,
+      lastPlayedLabel: 'Geçen hafta',
+    ),
+  ];
+
   bool get _isAuthenticated => _apiClient.token != null;
 
   @override
@@ -45,10 +82,17 @@ class _GameHubAppState extends State<GameHubApp> {
     } else {
       final screens = [
         GameHubScreen(
+          games: _games,
+          onGamesUpdated: (updated) => setState(() => _games = updated),
           apiClient: _apiClient,
           nativeBridge: _nativeBridge,
           isAuthenticated: _isAuthenticated,
           onOpenAuth: () => setState(() => _showAuth = true),
+        ),
+        StatsScreen(
+          games: _games,
+          apiClient: _apiClient,
+          isAuthenticated: _isAuthenticated,
         ),
         MapRadarScreen(
           privacyMode: _privacyMode,
@@ -81,6 +125,11 @@ class _GameHubAppState extends State<GameHubApp> {
               icon: Icon(Icons.sports_esports_outlined),
               selectedIcon: Icon(Icons.sports_esports),
               label: 'GameHub',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.bar_chart_outlined),
+              selectedIcon: Icon(Icons.bar_chart),
+              label: 'İstatistik',
             ),
             NavigationDestination(
               icon: Icon(Icons.map_outlined),

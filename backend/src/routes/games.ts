@@ -136,3 +136,47 @@ gamesRouter.post('/library/launch', requireAuth, async (req: AuthenticatedReques
     res.status(500).json({ error: 'Internal server error' });
   }
 });
+
+gamesRouter.get('/stats', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.userId;
+  try {
+    const libraryRes = await pgPool.query(
+      `SELECT g.game_id, g.title, g.genre, ul.total_playtime, ul.last_played_at
+       FROM user_library ul
+       JOIN games g ON g.game_id = ul.game_id
+       WHERE ul.user_id = $1 AND ul.is_installed = TRUE
+       ORDER BY ul.total_playtime DESC, g.title ASC`,
+      [userId],
+    );
+
+    const rows = libraryRes.rows;
+    let totalPlaytimeSeconds = 0;
+    const genreTotals = new Map<string, { totalPlaytimeSeconds: number; gameCount: number }>();
+
+    for (const row of rows) {
+      const playtime = Number(row.total_playtime ?? 0);
+      const genre = (row.genre as string) || 'Other';
+      totalPlaytimeSeconds += playtime;
+
+      const existing = genreTotals.get(genre) ?? { totalPlaytimeSeconds: 0, gameCount: 0 };
+      existing.totalPlaytimeSeconds += playtime;
+      existing.gameCount += 1;
+      genreTotals.set(genre, existing);
+    }
+
+    const genreBreakdown = Array.from(genreTotals.entries())
+      .map(([genre, data]) => ({ genre, ...data }))
+      .sort((a, b) => b.totalPlaytimeSeconds - a.totalPlaytimeSeconds);
+
+    res.json({
+      totalPlaytimeSeconds,
+      totalGamesCount: rows.length,
+      mostPlayedGame: rows.length > 0 ? rows[0] : null,
+      genreBreakdown,
+      games: rows,
+    });
+  } catch (err) {
+    console.error('Game stats error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
